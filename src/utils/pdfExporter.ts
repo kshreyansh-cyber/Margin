@@ -552,6 +552,7 @@ function formatQuoteMetaLine(
 interface PageMetaInfo {
   isCoverLike: boolean;
   runningRight: string;
+  chapterLabels?: string[];
 }
 
 export async function generateQuotesPdf(
@@ -600,15 +601,36 @@ export async function generateQuotesPdf(
   const registerPage = (p: PDFPage, info: PageMetaInfo) => {
     pageMeta.set(p, info);
   };
+  const recordChapterOnPage = (p: PDFPage, chapterLabel: string) => {
+    if (!chapterLabel) return;
+    const existing = pageMeta.get(p);
+    if (!existing) {
+      pageMeta.set(p, {
+        isCoverLike: false,
+        runningRight: chapterLabel,
+        chapterLabels: [chapterLabel],
+      });
+      return;
+    }
+    const labels = existing.chapterLabels
+      ? [...existing.chapterLabels]
+      : existing.runningRight
+        ? [existing.runningRight]
+        : [];
+    if (!labels.includes(chapterLabel)) {
+      labels.push(chapterLabel);
+    }
+    existing.chapterLabels = labels;
+    existing.runningRight =
+      labels.length === 1
+        ? labels[0]
+        : `${labels[0]} — ${labels[labels.length - 1]}`;
+  };
 
-  const drawQuoteBlockOnPage = (
-    state: { page: PDFPage; y: number; runningRight: string },
+  const prepareQuoteLayout = (
     quote: HighlightWithBook,
     includeChapterInline: boolean,
-    isLastInSection: boolean,
   ) => {
-    const railColor =
-      HIGHLIGHT_SWATCH_RGB[quote.color] ?? HIGHLIGHT_SWATCH_RGB.yellow;
     const rawBody = quote.selectedText || quote.quoteText || '';
     const wrappedQuote = wrapTextToLines(
       `“${clean(rawBody, fontSerif)}”`,
@@ -633,6 +655,20 @@ export async function generateQuotesPdf(
       firstChunkLines * QUOTE_LINE_HEIGHT +
       (hasMeta && wrappedQuote.length <= 2 ? 8 + metaLines.length * META_LINE_HEIGHT : 0) +
       10;
+
+    return { wrappedQuote, metaLines, hasMeta, minStartHeight };
+  };
+
+  const drawQuoteBlockOnPage = (
+    state: { page: PDFPage; y: number; runningRight: string },
+    quote: HighlightWithBook,
+    includeChapterInline: boolean,
+    isLastInSection: boolean,
+  ) => {
+    const railColor =
+      HIGHLIGHT_SWATCH_RGB[quote.color] ?? HIGHLIGHT_SWATCH_RGB.yellow;
+    const { wrappedQuote, metaLines, hasMeta, minStartHeight } =
+      prepareQuoteLayout(quote, includeChapterInline);
 
     if (state.y - minStartHeight < MARGIN_BOTTOM) {
       state.page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
@@ -1140,33 +1176,94 @@ export async function generateQuotesPdf(
     const chapterStartPageNumbers: number[] = [];
 
     if (shouldGroupByChapter) {
-      chapterGroups.forEach((group, groupIndex) => {
-        // Phase 5 core requirement: EVERY chapter (and Unassigned Quotes) starts on a fresh PDF page.
-        const chapterPage = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-        const startPageNumber = pdfDoc.getPageCount();
-        chapterStartPageNumbers[groupIndex] = startPageNumber;
+      // Flow chapters continuously on shared pages to keep exported PDFs compact and save storage.
+      const CHAPTER_HEADING_SIZE = 16.5;
+      const CHAPTER_HEADING_LEADING = 21;
+      const CHAPTER_KICKER_GAP = 20;
+      const CHAPTER_RULE_BOTTOM_GAP = 18;
+      const CHAPTER_CONTINUATION_GAP = 12;
+      const pageTopY = PAGE_HEIGHT - MARGIN_TOP_CONTENT;
 
+      const firstContentPage = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+      const initialRunningLabel = options.includeChapters
+        ? chapterGroups[0]?.displayTitle ?? options.subtitle ?? ''
+        : options.subtitle || '';
+      registerPage(firstContentPage, {
+        isCoverLike: false,
+        runningRight: initialRunningLabel,
+        chapterLabels:
+          options.includeChapters && chapterGroups[0]?.displayTitle
+            ? [chapterGroups[0].displayTitle]
+            : undefined,
+      });
+
+      const state = {
+        page: firstContentPage,
+        y: pageTopY,
+        runningRight: initialRunningLabel,
+      };
+
+      chapterGroups.forEach((group, groupIndex) => {
         const runningLabel = options.includeChapters
           ? group.displayTitle
           : options.subtitle || '';
+        state.runningRight = runningLabel;
 
-        registerPage(chapterPage, {
-          isCoverLike: false,
-          runningRight: runningLabel,
-        });
+        const isAtTopOfPage = state.y >= pageTopY - 1;
+        const continuationGap =
+          groupIndex > 0 && !isAtTopOfPage ? CHAPTER_CONTINUATION_GAP : 0;
 
-        const state = {
-          page: chapterPage,
-          y: PAGE_HEIGHT - MARGIN_TOP_CONTENT,
-          runningRight: runningLabel,
-        };
+        const headingLines = options.includeChapters
+          ? wrapTextToLines(
+              clean(group.displayTitle, fontSerif),
+              fontSerif,
+              CHAPTER_HEADING_SIZE,
+              CONTENT_WIDTH,
+            )
+          : [];
+
+        const firstQuote = group.quotes[0];
+        const firstQuoteMinHeight = firstQuote
+          ? prepareQuoteLayout(firstQuote, !options.includeChapters).minStartHeight
+          : 0;
+
+        const headingBlockHeight = options.includeChapters
+          ? CHAPTER_KICKER_GAP +
+            headingLines.length * CHAPTER_HEADING_LEADING +
+            2 +
+            CHAPTER_RULE_BOTTOM_GAP
+          : 0;
+
+        // Keep each chapter heading paired with the start of its first quote (no orphan headings).
+        const requiredSpace =
+          continuationGap + headingBlockHeight + firstQuoteMinHeight;
+
+        if (!isAtTopOfPage && state.y - requiredSpace < MARGIN_BOTTOM) {
+          state.page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+          registerPage(state.page, {
+            isCoverLike: false,
+            runningRight: runningLabel,
+            chapterLabels:
+              options.includeChapters && runningLabel ? [runningLabel] : undefined,
+          });
+          state.y = pageTopY;
+        } else if (continuationGap > 0) {
+          state.y -= continuationGap;
+        }
+
+        const startPageNumber = pdfDoc.getPageCount();
+        chapterStartPageNumbers[groupIndex] = startPageNumber;
+
+        if (options.includeChapters && runningLabel) {
+          recordChapterOnPage(state.page, runningLabel);
+        }
 
         if (options.includeChapters) {
-          // Chapter header block (kicker + prominent serif heading + count + accent underline)
+          // Chapter header block (kicker + compact serif heading + count + accent underline)
           state.page.drawText(clean(group.displayKicker, fontSansBold), {
             x: MARGIN_X,
             y: state.y,
-            size: 8,
+            size: 7.8,
             font: fontSansBold,
             color: group.isUnassigned ? COLOR_MUTED : COLOR_ACCENT,
           });
@@ -1174,40 +1271,35 @@ export async function generateQuotesPdf(
           const countStr = `${group.quotes.length} ${
             group.quotes.length === 1 ? 'quote' : 'quotes'
           }`;
-          const countW = fontSans.widthOfTextAtSize(countStr, 8.5);
+          const countW = fontSans.widthOfTextAtSize(countStr, 8.2);
           state.page.drawText(countStr, {
             x: PAGE_WIDTH - MARGIN_X - countW,
             y: state.y,
-            size: 8.5,
+            size: 8.2,
             font: fontSans,
             color: COLOR_MUTED,
           });
 
-          state.y -= 24;
+          state.y -= CHAPTER_KICKER_GAP;
 
-          const headingLines = wrapTextToLines(
-            clean(group.displayTitle, fontSerif),
-            fontSerif,
-            19.5,
-            CONTENT_WIDTH,
-          );
           for (const line of headingLines) {
-            if (state.y - 24 < MARGIN_BOTTOM) {
+            if (state.y - CHAPTER_HEADING_LEADING < MARGIN_BOTTOM) {
               state.page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
               registerPage(state.page, {
                 isCoverLike: false,
                 runningRight: runningLabel,
+                chapterLabels: runningLabel ? [runningLabel] : undefined,
               });
-              state.y = PAGE_HEIGHT - MARGIN_TOP_CONTENT;
+              state.y = pageTopY;
             }
             state.page.drawText(line, {
               x: MARGIN_X,
               y: state.y,
-              size: 19.5,
+              size: CHAPTER_HEADING_SIZE,
               font: fontSerif,
               color: group.isUnassigned ? COLOR_SECONDARY : COLOR_INK,
             });
-            state.y -= 24;
+            state.y -= CHAPTER_HEADING_LEADING;
           }
 
           state.y -= 2;
@@ -1221,12 +1313,12 @@ export async function generateQuotesPdf(
             state.page.drawRectangle({
               x: MARGIN_X,
               y: state.y - 0.75,
-              width: 48,
+              width: 44,
               height: 1.8,
               color: COLOR_ACCENT,
             });
           }
-          state.y -= 26;
+          state.y -= CHAPTER_RULE_BOTTOM_GAP;
         }
 
         group.quotes.forEach((quote, idx) => {

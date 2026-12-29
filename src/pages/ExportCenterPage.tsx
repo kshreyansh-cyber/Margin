@@ -710,7 +710,7 @@ export function ExportCenterPage({
                   </p>
                   {activeBookEntry?.hasChapters ? (
                     <p className="text-xs text-ink-muted">
-                      Each chapter will start on a new page with a Contents summary on the cover.
+                      Quotes are grouped by chapter continuously across pages to keep PDFs compact, with a Contents summary on the cover.
                     </p>
                   ) : (
                     <p className="text-xs text-ink-muted">

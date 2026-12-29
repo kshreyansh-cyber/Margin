@@ -336,12 +336,9 @@ export async function markBookOpened(bookId: string): Promise<void> {
       .equals(bookId)
       .first();
 
-    if (existingProgress) {
-      await db.readingProgress.update(existingProgress.id, {
-        lastReadAt: now,
-        updatedAt: now,
-      });
-    } else {
+    // Only create a baseline record if none exists yet, with lastReadAt: null so
+    // opening an unread book on another device never outranks real reading progress.
+    if (!existingProgress) {
       await db.readingProgress.add({
         id: generateId(),
         bookId,
@@ -352,8 +349,41 @@ export async function markBookOpened(bookId: string): Promise<void> {
         epubCfi: null,
         currentChapter: null,
         currentChapterIndex: null,
-        lastReadAt: now,
-        updatedAt: now,
+        lastReadAt: null,
+        updatedAt: existingBook.importedAt || now,
+      });
+    }
+  });
+}
+
+export async function syncPdfPageCountMeta(
+  bookId: string,
+  totalPages: number,
+): Promise<void> {
+  const safeTotal =
+    Number.isFinite(totalPages) && totalPages > 0 ? Math.round(totalPages) : 0;
+  if (safeTotal <= 0) return;
+
+  await db.transaction('rw', db.books, db.readingProgress, async () => {
+    const existingBook = await db.books.get(bookId);
+    if (!existingBook) return;
+
+    if (existingBook.pageCount !== safeTotal) {
+      await db.books.update(bookId, { pageCount: safeTotal });
+    }
+
+    const existingProgress = await db.readingProgress
+      .where('bookId')
+      .equals(bookId)
+      .first();
+
+    if (existingProgress && existingProgress.totalPages !== safeTotal) {
+      const safePage = clampPageNumber(existingProgress.currentPage, safeTotal);
+      const percentComplete = calculatePercentComplete(safePage, safeTotal);
+      await db.readingProgress.update(existingProgress.id, {
+        currentPage: safePage,
+        totalPages: safeTotal,
+        percentComplete,
       });
     }
   });

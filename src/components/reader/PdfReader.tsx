@@ -23,6 +23,7 @@ import {
   getBookWithBlob,
   getReadingProgress,
   saveReadingProgress,
+  syncPdfPageCountMeta,
 } from '../../db/bookService';
 import { saveHighlight } from '../../db/highlightService';
 import { usePageHighlights } from '../../hooks/useQuotesData';
@@ -156,6 +157,7 @@ export function PdfReader({
 
   // Refs for reliable debounced progress persistence and unmount flushing
   const pendingScrollRestoreRef = useRef<number | null>(null);
+  const suppressScrollSaveUntilRef = useRef<number>(0);
   const saveTimerRef = useRef<number | null>(null);
   const progressDirtyRef = useRef(false);
   const latestProgressRef = useRef<{
@@ -342,9 +344,14 @@ export function PdfReader({
           totalPages: numPages,
           scrollOffset: !explicitTarget ? savedProgress?.scrollOffset ?? 0 : 0,
         };
-        // Persist verified totalPages and clamped page immediately on open.
-        progressDirtyRef.current = true;
-        flushProgressNow();
+        // Persist verified page count quietly without bumping lastReadAt on book open.
+        void syncPdfPageCountMeta(book.id, numPages).catch(() => {});
+        if (explicitTarget) {
+          progressDirtyRef.current = true;
+          flushProgressNow();
+        } else {
+          progressDirtyRef.current = false;
+        }
       } catch (error) {
         if (!active || isAbortOrCancelError(error)) return;
         const classified = classifyPdfError(error);
@@ -780,9 +787,12 @@ export function PdfReader({
   const handleScroll = () => {
     const el = scrollViewportRef.current;
     if (!el || totalPages <= 0) return;
+    if (Date.now() < suppressScrollSaveUntilRef.current) return;
+    const nextScroll = Math.round(el.scrollTop);
+    if (nextScroll === latestProgressRef.current.scrollOffset) return;
     latestProgressRef.current = {
       ...latestProgressRef.current,
-      scrollOffset: Math.round(el.scrollTop),
+      scrollOffset: nextScroll,
     };
     scheduleProgressSave(PROGRESS_SCROLL_DEBOUNCE_MS);
   };
@@ -809,8 +819,10 @@ export function PdfReader({
       const targetScroll = pendingScrollRestoreRef.current;
       pendingScrollRestoreRef.current = null;
       if (targetScroll > 0) {
+        suppressScrollSaveUntilRef.current = Date.now() + 250;
         requestAnimationFrame(() => {
           if (scrollViewportRef.current) {
+            suppressScrollSaveUntilRef.current = Date.now() + 250;
             scrollViewportRef.current.scrollTop = targetScroll;
           }
         });

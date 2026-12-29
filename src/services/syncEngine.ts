@@ -95,18 +95,63 @@ function mergeTwoBookMeta(
   };
 }
 
+function isAtInitialStartPosition(
+  progress: ReadingProgressRecord,
+  isEpub: boolean,
+): boolean {
+  if (isEpub) {
+    const pct = progress.percentComplete || 0;
+    const chapterIdx = progress.currentChapterIndex ?? 0;
+    return pct <= 1 && chapterIdx <= 0;
+  }
+  const page = progress.currentPage || 1;
+  const scroll = progress.scrollOffset ?? 0;
+  const pct = progress.percentComplete || 0;
+  return page <= 1 && scroll <= 0 && pct <= 1;
+}
+
+function hasMeaningfulReadingProgress(
+  progress: ReadingProgressRecord,
+  isEpub: boolean,
+): boolean {
+  if (isEpub) {
+    return (
+      (progress.percentComplete || 0) > 1 ||
+      (typeof progress.currentChapterIndex === 'number' &&
+        progress.currentChapterIndex > 0)
+    );
+  }
+  return (progress.currentPage || 1) > 1 || (progress.percentComplete || 0) > 1;
+}
+
 function mergeProgressPair(
   local: ReadingProgressRecord,
   remote: ReadingProgressRecord,
   book: SyncableBookMetadata,
 ): { winner: ReadingProgressRecord; notice: string | null } {
+  const localReadMs = parseIsoMs(local.lastReadAt);
+  const remoteReadMs = parseIsoMs(remote.lastReadAt);
   const localMs = parseIsoMs(local.lastReadAt ?? local.updatedAt);
   const remoteMs = parseIsoMs(remote.lastReadAt ?? remote.updatedAt);
 
   const isEpub = book.format === 'epub';
   let useRemote = false;
 
-  if (remoteMs > localMs) {
+  if (remoteReadMs > 0 && localReadMs === 0) {
+    useRemote = true;
+  } else if (localReadMs > 0 && remoteReadMs === 0) {
+    useRemote = false;
+  } else if (
+    isAtInitialStartPosition(local, isEpub) &&
+    hasMeaningfulReadingProgress(remote, isEpub)
+  ) {
+    useRemote = true;
+  } else if (
+    isAtInitialStartPosition(remote, isEpub) &&
+    hasMeaningfulReadingProgress(local, isEpub)
+  ) {
+    useRemote = false;
+  } else if (remoteMs > localMs) {
     useRemote = true;
   } else if (remoteMs === localMs) {
     if (isEpub) {
@@ -155,9 +200,14 @@ function mergeProgressPair(
 
   let notice: string | null = null;
   if (useRemote) {
-    if (isEpub && remote.epubCfi && local.epubCfi && remote.epubCfi !== local.epubCfi) {
-      const pct = Math.round(remote.percentComplete || 0);
-      notice = `Updated EPUB reading position for "${book.title}" to ${pct}% from Google Drive.`;
+    const localPct = Math.round(local.percentComplete || 0);
+    const remotePct = Math.round(remote.percentComplete || 0);
+    if (
+      isEpub &&
+      ((remote.epubCfi && remote.epubCfi !== local.epubCfi) ||
+        remotePct !== localPct)
+    ) {
+      notice = `Updated EPUB reading position for "${book.title}" to ${remotePct}% from Google Drive.`;
     } else if (!isEpub && remote.currentPage !== local.currentPage) {
       notice = `Updated reading position for "${book.title}" to page ${remote.currentPage} from Google Drive.`;
     }
@@ -302,24 +352,32 @@ export function mergeManifests(
     }
   }
 
-  // 3. Merge reading progress (format-safe, newest timestamp wins)
+  // 3. Merge reading progress (format-safe, real progress & newest timestamp wins)
   const localProgressByBook = new Map<string, ReadingProgressRecord>();
   for (const p of localManifest.readingProgress) {
     const mappedId = idRemap.get(p.bookId) ?? p.bookId;
-    if (!mergedBooksById.has(mappedId)) continue;
+    const targetBook = mergedBooksById.get(mappedId);
+    if (!targetBook) continue;
     const prev = localProgressByBook.get(mappedId);
-    if (!prev || parseIsoMs(p.lastReadAt ?? p.updatedAt) > parseIsoMs(prev.lastReadAt ?? prev.updatedAt)) {
+    if (!prev) {
       localProgressByBook.set(mappedId, { ...p, bookId: mappedId });
+    } else {
+      const { winner } = mergeProgressPair(prev, { ...p, bookId: mappedId }, targetBook);
+      localProgressByBook.set(mappedId, winner);
     }
   }
 
   const remoteProgressByBook = new Map<string, ReadingProgressRecord>();
   for (const p of remote.readingProgress) {
     const mappedId = idRemap.get(p.bookId) ?? p.bookId;
-    if (!mergedBooksById.has(mappedId)) continue;
+    const targetBook = mergedBooksById.get(mappedId);
+    if (!targetBook) continue;
     const prev = remoteProgressByBook.get(mappedId);
-    if (!prev || parseIsoMs(p.lastReadAt ?? p.updatedAt) > parseIsoMs(prev.lastReadAt ?? prev.updatedAt)) {
+    if (!prev) {
       remoteProgressByBook.set(mappedId, { ...p, bookId: mappedId });
+    } else {
+      const { winner } = mergeProgressPair(prev, { ...p, bookId: mappedId }, targetBook);
+      remoteProgressByBook.set(mappedId, winner);
     }
   }
 

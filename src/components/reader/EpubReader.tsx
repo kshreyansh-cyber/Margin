@@ -214,6 +214,8 @@ export function EpubReader({
   // Progress flushing refs
   const saveTimerRef = useRef<number | null>(null);
   const progressDirtyRef = useRef(false);
+  const initialDisplayCfiRef = useRef<string | null>(null);
+  const hasUserMovedRef = useRef<boolean>(false);
   const latestProgressRef = useRef<{
     bookId: string;
     epubCfi: string;
@@ -424,6 +426,11 @@ export function EpubReader({
     let openedRendition: Rendition | null = null;
     const appliedRefMap = appliedMarksRef.current;
     const iframeCleanups = new Set<() => void>();
+    initialDisplayCfiRef.current = null;
+    hasUserMovedRef.current = Boolean(
+      initialTargetCfiRef.current &&
+        isValidEpubCfiFormat(initialTargetCfiRef.current),
+    );
 
     const handleKeyDownInFrame = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -743,6 +750,12 @@ export function EpubReader({
           setPercentComplete(pct);
 
           if (cfi) {
+            if (initialDisplayCfiRef.current === null) {
+              initialDisplayCfiRef.current = cfi;
+            } else if (cfi !== initialDisplayCfiRef.current) {
+              hasUserMovedRef.current = true;
+            }
+
             latestProgressRef.current = {
               bookId: book.id,
               epubCfi: cfi,
@@ -750,7 +763,9 @@ export function EpubReader({
               currentChapter: resolvedLabel || null,
               currentChapterIndex: spineIdx,
             };
-            scheduleProgressSave(PROGRESS_DEBOUNCE_MS);
+            if (hasUserMovedRef.current) {
+              scheduleProgressSave(PROGRESS_DEBOUNCE_MS);
+            }
           }
 
           setPendingSelection(null);
@@ -862,7 +877,9 @@ export function EpubReader({
                   );
                   setPercentComplete(pct);
                   latestProgressRef.current.percentComplete = pct;
-                  scheduleProgressSave(100);
+                  if (hasUserMovedRef.current) {
+                    scheduleProgressSave(100);
+                  }
                 } catch {
                   // Keep existing spine-based percentage.
                 }
@@ -919,6 +936,7 @@ export function EpubReader({
     lastNavRequestRef.current = navigationRequestId;
 
     if (targetCfi && isValidEpubCfiFormat(targetCfi)) {
+      hasUserMovedRef.current = true;
       setActiveFocusedHighlightId(focusedHighlightId ?? null);
       setPendingSelection(null);
       setSelectedExistingHighlight(null);

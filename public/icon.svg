@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#1e4d3b"/>
+  <rect x="28" y="28" width="456" height="456" rx="88" fill="none" stroke="#f7f7f5" stroke-opacity="0.14" stroke-width="4"/>
+  <!-- Editorial book-margin rule and minimalist M glyph -->
+  <rect x="116" y="132" width="16" height="248" rx="8" fill="#a8d1be"/>
+  <path
+    d="M168 380V148h28l68 118 68-118h28v232h-32V208l-54 94h-20l-54-94v172z"
+    fill="#f7f7f5"
+  />
+  <rect x="380" y="348" width="16" height="32" rx="4" fill="#a8d1be"/>
+</svg>

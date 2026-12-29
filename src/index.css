@@ -1,0 +1,228 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-serif: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-canvas: var(--surface-canvas);
+  --color-surface: var(--surface-elevated);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-surface-hover: var(--surface-hover);
+  --color-line: var(--border-hairline);
+  --color-line-strong: var(--border-strong);
+
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+
+  --color-accent: var(--accent-primary);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-on);
+
+  --color-danger: var(--danger-primary);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-line: var(--danger-border);
+}
+
+:root {
+  --surface-canvas: #f7f7f5;
+  --surface-elevated: #ffffff;
+  --surface-subtle: #efefeb;
+  --surface-hover: #e7e7e2;
+  --border-hairline: #e2e1dc;
+  --border-strong: #cfcec7;
+
+  --text-primary: #18181b;
+  --text-secondary: #4a4a46;
+  --text-muted: #6b6b66;
+
+  --accent-primary: #1e4d3b;
+  --accent-hover: #163b2d;
+  --accent-soft: #ebf2ee;
+  --accent-on: #f7faf8;
+
+  --danger-primary: #992b24;
+  --danger-soft: #faf0ef;
+  --danger-border: #e6c6c3;
+}
+
+.dark {
+  --surface-canvas: #111211;
+  --surface-elevated: #181918;
+  --surface-subtle: #202220;
+  --surface-hover: #282a28;
+  --border-hairline: #2a2c29;
+  --border-strong: #3b3e3a;
+
+  --text-primary: #ededeb;
+  --text-secondary: #b5b5ae;
+  --text-muted: #8b8b84;
+
+  --accent-primary: #66b594;
+  --accent-hover: #7ec4a6;
+  --accent-soft: #1a2a23;
+  --accent-on: #0f1613;
+
+  --danger-primary: #e07b73;
+  --danger-soft: #2a1918;
+  --danger-border: #512f2c;
+}
+
+@layer base {
+  html {
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+  }
+
+  .dark body {
+    letter-spacing: 0.008em;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    outline-color: var(--accent-primary);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* PDF.js v6 selectable text layer (scoped to reader page surface) */
+.margin-pdf-page {
+  position: relative;
+  background-color: #ffffff;
+  color-scheme: only light;
+  line-height: 1;
+}
+
+.margin-pdf-page canvas {
+  display: block;
+}
+
+.margin-highlight-layer {
+  mix-blend-mode: multiply;
+}
+
+.margin-pdf-page .textLayer {
+  color-scheme: only light;
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  -moz-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: #18181b;
+  z-index: 2;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.margin-pdf-page .textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  user-select: text;
+}
+
+.margin-pdf-page .textLayer > :not(.markedContent),
+.margin-pdf-page .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x))
+    scale(var(--min-font-size-inv));
+}
+
+.margin-pdf-page .textLayer .markedContent {
+  display: contents;
+}
+
+.margin-pdf-page .textLayer span[role='img'] {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+.margin-pdf-page .textLayer ::selection {
+  background: rgba(30, 77, 59, 0.28);
+  color: transparent;
+}
+
+.margin-pdf-page .textLayer ::-moz-selection {
+  background: rgba(30, 77, 59, 0.28);
+  color: transparent;
+}
+
+.margin-pdf-page .textLayer br::selection {
+  background: transparent;
+}
+
+.margin-pdf-page .textLayer br::-moz-selection {
+  background: transparent;
+}
+
+.margin-pdf-page .textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  user-select: none;
+}
+
+.margin-pdf-page .textLayer.selecting .endOfContent {
+  top: 0;
+}
+

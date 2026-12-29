@@ -1,0 +1,6 @@
+{
+  "name": "MARGIN",
+  "description": "Read. Reflect. Remember. A calm, local-first personal reading and knowledge-management workspace.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
